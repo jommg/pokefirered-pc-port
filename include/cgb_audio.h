@@ -1,7 +1,6 @@
 #ifndef CGB_AUDIO_H
 #define CGB_AUDIO_H
-
-#define MIXED_AUDIO_BUFFER_SIZE 4907
+#include "gba/m4a_internal.h"
 
 struct AudioCGB{
     u16 ch1Freq;
@@ -20,7 +19,7 @@ struct AudioCGB{
     bool8 DAC[4];
     float WAVRAM[32];
     u16 ch4LFSR [2];
-    __attribute__((aligned(4))) float outBuffer[MIXED_AUDIO_BUFFER_SIZE * 2];
+    __attribute__((aligned(4))) float outBuffer[PCM_DMA_BUF_SIZE * 2];
 };
 
 void cgb_audio_init(u32 rate);

@@ -1,19 +1,17 @@
 #include "mp2k_common.h"
-#include "music_player.h"
 #include "gba/types.h"
 #include "gba/m4a_internal.h"
 #include "platform.h"
 
 // Don't uncomment this. vvvvv
 // #define POKEMON_EXTENSIONS
-#define MIXED_AUDIO_BUFFER_SIZE 4907
 
-static u32 MidiKeyToFreq(struct WaveData2 *wav, u8 key, u8 pitch);
+static u32 MidiKeyToFreq(struct WaveData *wav, u8 key, u8 pitch);
 extern void * const gMPlayJumpTableTemplate[];
 extern const u8 gScaleTable[];
 extern const u32 gFreqTable[];
 extern const u8 gClockTable[];
-float audioBuffer [MIXED_AUDIO_BUFFER_SIZE];
+float audioBuffer [PCM_DMA_BUF_SIZE];
 
 u32 umul3232H32(u32 a, u32 b) {
     u64 result = a;
@@ -28,22 +26,22 @@ void SoundMainBTM(void *ptr)
 
 // Removes chan from the doubly-linked list of channels associated with chan->track.
 // Gonna rename this to like "FreeChannel" or something, similar to VGMS
-void MP2KClearChain(struct MixerSource *chan) {
-    struct MP2KTrack *track = chan->track;
+void MP2KClearChain(struct SoundChannel *chan) {
+    struct MusicPlayerTrack *track = chan->track;
     if (chan->track == NULL) {
         return;
     }
-    struct MixerSource *next = chan->next;
-    struct MixerSource *prev = chan->prev;
+    struct SoundChannel *next = chan->nextChannelPointer;
+    struct SoundChannel *prev = chan->prevChannelPointer;
     
     if (prev != NULL) {
-        prev->next = next;
+        prev->nextChannelPointer = next;
     } else {
         track->chan = next;
     }
     
     if (next != NULL) {
-        next->prev = prev;
+        next->prevChannelPointer = prev;
     }
     
     chan->track = NULL;
@@ -88,14 +86,14 @@ static u32 *SafeDereferenceU32Ptr(u32 **addr) {
     return ret;
 }
 
-static struct WaveData2 *SafeDereferenceWavDataPtr(struct WaveData2 **addr) {
-    struct WaveData2 *ret = *addr;
+static struct WaveData *SafeDereferenceWavDataPtr(struct WaveData **addr) {
+    struct WaveData *ret = *addr;
     VERIFY_PTR(addr);
     return ret;
 }
 
-static struct MP2KInstrument *SafeDereferenceMP2KInstrumentPtr(struct MP2KInstrument **addr) {
-    struct MP2KInstrument *ret = *addr;
+static struct ToneData *SafeDereferenceMP2KInstrumentPtr(struct ToneData **addr) {
+    struct ToneData *ret = *addr;
     VERIFY_PTR(addr);
     return ret;
 }
@@ -110,8 +108,8 @@ static void *SafeDereferenceVoidPtr(void **addr) {
 // I read an article about undefined behavior today so I'm feeling especially cautious
 // I'm definitely bringing this onto compiler explorer for some laughs... heh...
 // ...Sorry
-struct MP2KInstrument SafeDereferenceMP2KInstrument(struct MP2KInstrument *addr) {
-    struct MP2KInstrument instrument;
+struct ToneData SafeDereferenceMP2KInstrument(struct ToneData *addr) {
+    struct ToneData instrument;
     if (addr->type == SafeDereferenceU8(&addr->type)
      && addr->drumKey == SafeDereferenceU8(&addr->drumKey)
      && addr->cgbLength == SafeDereferenceU8(&addr->cgbLength)
@@ -184,7 +182,7 @@ struct MP2KInstrument SafeDereferenceMP2KInstrument(struct MP2KInstrument *addr)
 
 #undef VERIFY_PTR
 
-u8 ConsumeTrackByte(struct MP2KTrack *track) {
+u8 ConsumeTrackByte(struct MusicPlayerTrack *track) {
     u8 *ptr = track->cmdPtr++;
     return SafeDereferenceU8(ptr);
 }
@@ -196,19 +194,19 @@ void MPlayJumpTableCopy(void **mplayJumpTable) {
 }
 
 // Ends the current track. (Fine as in the Italian musical word, not English)
-void MP2K_event_fine(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
-    struct MP2KTrack *r5 = track;
-    for (struct MixerSource *chan = track->chan; chan != NULL; chan = chan->next) {
-        if (chan->status & 0xC7) {
-            chan->status |= 0x40;
+void MP2K_event_fine(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
+    struct MusicPlayerTrack *r5 = track;
+    for (struct SoundChannel *chan = track->chan; chan != NULL; chan = chan->nextChannelPointer) {
+        if (chan->statusFlags & 0xC7) {
+            chan->statusFlags |= 0x40;
         }
         MP2KClearChain(chan);
     }
-    track->status = 0;
+    track->flags = 0;
 }
 
 // Sets the track's cmdPtr to the specified address.
-void MP2K_event_goto(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
+void MP2K_event_goto(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
 #ifdef NOT_GBA
     u8 *addr;
     memcpy(&addr, track->cmdPtr, sizeof(u8 *));
@@ -226,7 +224,7 @@ void MP2K_event_goto(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
 }
 
 // Sets the track's cmdPtr to the specified address after backing up its current position.
-void MP2K_event_patt(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
+void MP2K_event_patt(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
     u8 level = track->patternLevel;
     if (level < 3) {
         track->patternStack[level] = track->cmdPtr + sizeof(u8 *);
@@ -241,7 +239,7 @@ void MP2K_event_patt(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
 
 // Marks the end of the current pattern, if there is one, by resetting the pattern to the
 // most recently saved value.
-void MP2K_event_pend(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
+void MP2K_event_pend(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
     if (track->patternLevel != 0) {
         u8 index = --track->patternLevel;
         track->cmdPtr = track->patternStack[index];
@@ -249,89 +247,89 @@ void MP2K_event_pend(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
 }
 
 // Loops back until a REPT event has been reached the specified number of times
-void MP2K_event_rept(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
+void MP2K_event_rept(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
     if (*track->cmdPtr == 0) {
         // "Repeat 0 times" == loop forever
         track->cmdPtr++;
         MP2K_event_goto(unused, track);
     } else {
-        u8 repeatCount = ++track->repeatCount;
+        u8 repeatCount = ++track->repN;
         if (repeatCount < ConsumeTrackByte(track)) {
             MP2K_event_goto(unused, track);
         } else {
-            track->repeatCount = 0;
+            track->repN = 0;
             track->cmdPtr += sizeof(u8) + sizeof(u8 *);
         }
     }
 }
 
 // Sets the note priority for new notes in this track.
-void MP2K_event_prio(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
+void MP2K_event_prio(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
     track->priority = ConsumeTrackByte(track);
 }
 
 // Sets the BPM of all tracks to the specified tempo (in beats per half-minute, because 255 as a max tempo
 // kinda sucks but 510 is plenty).
-void MP2K_event_tempo(struct MP2KPlayerState *player, struct MP2KTrack *track) {
+void MP2K_event_tempo(struct MusicPlayerInfo *player, struct MusicPlayerTrack *track) {
     u16 bpm = ConsumeTrackByte(track);
     bpm *= 2;
-    player->tempoRawBPM = bpm;
-    player->tempoInterval = (bpm * player->tempoScale) / 256;
+    player->tempoD = bpm;
+    player->tempoI = (bpm * player->tempoU) / 256;
 }
 
-void MP2K_event_keysh(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
+void MP2K_event_keysh(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
     track->keyShift = ConsumeTrackByte(track);
-    track->status |= 0xC;
+    track->flags |= 0xC;
 }
 
-void MP2K_event_voice(struct MP2KPlayerState *player, struct MP2KTrack *track) {
+void MP2K_event_voice(struct MusicPlayerInfo *player, struct MusicPlayerTrack *track) {
     u8 voice = *(track->cmdPtr++);
-    struct MP2KInstrument *instrument = &player->voicegroup[voice];
+    struct ToneData *instrument = &player->tone[voice];
 #ifdef NOT_GBA
-    track->instrument = *instrument;
+    track->tone = *instrument;
 #else
     track->instrument = SafeDereferenceMP2KInstrument(instrument);
 #endif
 }
 
-void MP2K_event_vol(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
+void MP2K_event_vol(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
     track->vol = ConsumeTrackByte(track);
-    track->status |= 0x3;
+    track->flags |= 0x3;
 }
 
-void MP2K_event_pan(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
+void MP2K_event_pan(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
     track->pan = ConsumeTrackByte(track) - 0x40;
-    track->status |= 0x3;
+    track->flags |= 0x3;
 }
 
-void MP2K_event_bend(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
+void MP2K_event_bend(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
     track->bend = ConsumeTrackByte(track) - 0x40;
-    track->status |= 0xC;
+    track->flags |= 0xC;
 }
 
-void MP2K_event_bendr(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
+void MP2K_event_bendr(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
     track->bendRange = ConsumeTrackByte(track);
-    track->status |= 0xC;
+    track->flags |= 0xC;
 }
 
-void MP2K_event_lfodl(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
+void MP2K_event_lfodl(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
     track->lfoDelay = ConsumeTrackByte(track);
 }
 
-void MP2K_event_modt(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
+void MP2K_event_modt(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
     u8 type = ConsumeTrackByte(track);
-    if (type != track->modType) {
-        track->modType = type;
-        track->status |= 0xF;
+    if (type != track->modT) {
+        track->modT = type;
+        track->flags |= 0xF;
     }
 }
 
-void MP2K_event_tune(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
+void MP2K_event_tune(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
     track->tune = ConsumeTrackByte(track) - 0x40;
-    track->status |= 0xC;
+    track->flags |= 0xC;
 }
 
-void MP2K_event_port(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
+void MP2K_event_port(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
     // I'm really curious whether any games actually use this event...
 #ifdef NOT_GBA
     // I assume anything done by this command will get immediately overwritten by CgbSound?
@@ -343,16 +341,16 @@ void MP2K_event_port(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
 }
 
 void MP2KPlayerMain(void *voidPtrPlayer) {
-    struct MP2KPlayerState *player = (struct MP2KPlayerState *)voidPtrPlayer;
-    struct SoundMixerState *mixer = SOUND_INFO_PTR;
-    
-    if (player->lockStatus != PLAYER_UNLOCKED) {
+    struct MusicPlayerInfo *player = (struct MusicPlayerInfo *)voidPtrPlayer;
+    struct SoundInfo *mixer = SOUND_INFO_PTR;
+
+    if (player->ident != ID_NUMBER) {
         return;
     }
-    player->lockStatus = PLAYER_LOCKED;
+    player->ident = ID_NUMBER+1;
     
-    if (player->nextPlayerFunc != NULL) {
-        player->nextPlayerFunc(player->nextPlayer);
+    if (player->MPlayMainNext != NULL) {
+        player->MPlayMainNext(player->musicPlayerNext);
     }
     
     if (player->status & MUSICPLAYER_STATUS_PAUSE) {
@@ -363,38 +361,35 @@ void MP2KPlayerMain(void *voidPtrPlayer) {
         goto returnEarly;
     }
     
-    player->tempoCounter += player->tempoInterval;
-    while (player->tempoCounter >= 150) {
+    player->tempoC += player->tempoI;
+    while (player->tempoC >= 150) {
         u16 trackBits = 0;
+        
         for (u32 i = 0; i < player->trackCount; i++) {
-            struct MP2KTrack *currentTrack = player->tracks + i;
-            struct MixerSource *chan;
-            if ((currentTrack->status & MPT_FLG_EXIST) == 0) {
+            struct MusicPlayerTrack *currentTrack = player->tracks + i;
+            struct SoundChannel *chan;
+            if ((currentTrack->flags & MPT_FLG_EXIST) == 0) {
                 continue;
             }
             trackBits |= (1 << i);
             
             chan = currentTrack->chan;
             while (chan != NULL) {
-                if(chan->gateTime == 0) {
-                    //chan = chan->next;
-                    chan->status |= SOUND_CHANNEL_SF_STOP;
-                    break;
-                }
-                if ((chan->status & SOUND_CHANNEL_SF_ON) == 0) {
+                if ((chan->statusFlags & SOUND_CHANNEL_SF_ON) == 0) {
                     ClearChain(chan);
                 } else if (chan->gateTime != 0 && --chan->gateTime == 0) {
-                    chan->status |= SOUND_CHANNEL_SF_STOP;
+                    chan->statusFlags |= SOUND_CHANNEL_SF_STOP;
                 }
-                chan = chan->next;
+                chan = chan->nextChannelPointer;
             }
-            if (currentTrack->status & MPT_FLG_START) {
+            
+            if (currentTrack->flags & MPT_FLG_START) {
                 CpuFill32(0, currentTrack, 0x40);
-                currentTrack->status = MPT_FLG_EXIST;
+                currentTrack->flags = MPT_FLG_EXIST;
                 currentTrack->bendRange = 2;
-                currentTrack->volPublic = 64;
+                currentTrack->volX = 64;
                 currentTrack->lfoSpeed = 22;
-                currentTrack->instrument.type = 1;
+                currentTrack->tone.type = 1;
             }
             
             while (currentTrack->wait == 0) {
@@ -409,48 +404,49 @@ void MP2KPlayerMain(void *voidPtrPlayer) {
                 }
                 
                 if (event >= 0xCF) {
-                    mixer->mp2kEventNxxFunc(event - 0xCF, player, currentTrack);
+                    mixer->plynote(event - 0xCF, player, currentTrack);
                 } else if (event >= 0xB1) {
-                    void (*eventFunc)(struct MP2KPlayerState *, struct MP2KTrack *);
+                    void (*eventFunc)(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
                     player->cmd = event - 0xB1;
-                    eventFunc = mixer->mp2kEventFuncTable[player->cmd];
+                    eventFunc = mixer->MPlayJumpTable[player->cmd];
                     eventFunc(player, currentTrack);
                     
-                    if (currentTrack->status == 0) {
+                    if (currentTrack->flags == 0) {
                         goto nextTrack;
                     }
                 } else {
                     currentTrack->wait = gClockTable[event - 0x80];
                 }
             }
+            
             currentTrack->wait--;
             
-            if (currentTrack->lfoSpeed != 0 && currentTrack->modDepth != 0) {
-                if (currentTrack->lfoDelayCounter != 0U) {
-                    currentTrack->lfoDelayCounter--;
+            if (currentTrack->lfoSpeed != 0 && currentTrack->mod != 0) {
+                if (currentTrack->lfoDelayC != 0U) {
+                    currentTrack->lfoDelayC--;
                     goto nextTrack;
                 }
                 
-                currentTrack->lfoSpeedCounter += currentTrack->lfoSpeed;
+                currentTrack->lfoSpeedC += currentTrack->lfoSpeed;
                 
                 s8 r;
-                if (currentTrack->lfoSpeedCounter >= 0x40U && currentTrack->lfoSpeedCounter < 0xC0U) {
-                    r = 128 - currentTrack->lfoSpeedCounter;
-                } else if (currentTrack->lfoSpeedCounter >= 0xC0U) {
+                if (currentTrack->lfoSpeedC >= 0x40U && currentTrack->lfoSpeedC < 0xC0U) {
+                    r = 128 - currentTrack->lfoSpeedC;
+                } else if (currentTrack->lfoSpeedC >= 0xC0U) {
                     // Unsigned -> signed casts where the value is out of range are implementation defined.
                     // Why not add a few extra lines to make behavior the same for literally everyone?
-                    r = currentTrack->lfoSpeedCounter - 256;
+                    r = currentTrack->lfoSpeedC - 256;
                 } else {
-                    r = currentTrack->lfoSpeedCounter;
+                    r = currentTrack->lfoSpeedC;
                 }
-                r = FLOOR_DIV_POW2(currentTrack->modDepth * r, 64);
+                r = FLOOR_DIV_POW2(currentTrack->mod * r, 64);
                 
-                if (r != currentTrack->modCalculated) {
-                    currentTrack->modCalculated = r;
-                    if (currentTrack->modType == 0) {
-                        currentTrack->status |= MPT_FLG_PITCHG;
+                if (r != currentTrack->modM) {
+                    currentTrack->modM = r;
+                    if (currentTrack->modT == 0) {
+                        currentTrack->flags |= MPT_FLG_PITCHG;
                     } else {
-                        currentTrack->status |= MPT_FLG_VOLCHG;
+                        currentTrack->flags |= MPT_FLG_VOLCHG;
                     }
                 }
             }
@@ -463,65 +459,60 @@ void MP2KPlayerMain(void *voidPtrPlayer) {
             goto returnEarly;
         }
         player->status = trackBits;
-        player->tempoCounter -= 150;
+        player->tempoC -= 150;
     }
-
+    
     u32 i = 0;
 
     do {
-        printf( "probleman2\n");
-        struct MP2KTrack *track = player->tracks + i;
+        struct MusicPlayerTrack *track = player->tracks + i;
 
-        if ((track->status & MPT_FLG_EXIST) == 0 || (track->status & 0xF) == 0) {
+        if ((track->flags & MPT_FLG_EXIST) == 0 || (track->flags & 0xF) == 0) {
             continue;
         }
         TrkVolPitSet(player, track);
-
-        for (struct MixerSource *chan = track->chan; chan != NULL; chan = chan->next) {
-            printf( "probleman3 %d\n",chan->status);
-            if(chan->status & SOUND_CHANNEL_SF_STOP){ break;}
-            if ((chan->status & 0xC7) == 0) {
+        for (struct SoundChannel *chan = track->chan; chan != NULL; chan = chan->nextChannelPointer) {
+            if ((chan->statusFlags & 0xC7) == 0) {
                 ClearChain(chan);
                 continue;
             }
             u8 cgbType = chan->type & 0x7;
-            if (track->status & MPT_FLG_VOLCHG) {
+            if (track->flags & MPT_FLG_VOLCHG) {
                 ChnVolSetAsm(chan, track);
                 if (cgbType != 0) {
                     chan->cgbStatus |= 1;
                 }
             }
-            if (track->status & MPT_FLG_PITCHG) {
-                s32 key = chan->key + track->keyShiftCalculated;
+            if (track->flags & MPT_FLG_PITCHG) {
+                s32 key = chan->key + track->keyM;
                 if (key < 0) {
                     key = 0;
                 }
                 if (cgbType != 0) {
-                    chan->freq = mixer->cgbCalcFreqFunc(cgbType, key, track->pitchCalculated);
+                    chan->frequency = mixer->MidiKeyToCgbFreq(cgbType, key, track->pitM);
                     chan->cgbStatus |= 0x2;
                 } else {
-                    chan->freq = MidiKeyToFreq(chan->wav, key, track->pitchCalculated);
+                    chan->frequency = MidiKeyToFreq(chan->wav, key, track->pitM);
                 }
             }
         }
-        track->status &= ~0xF;
+        track->flags &= ~0xF;
     }
     while(++i < player->trackCount);
-        printf("problema3\n");
 returnEarly: ;
-    player->lockStatus = PLAYER_UNLOCKED;
+    player->ident = ID_NUMBER;
 }
 
-void TrackStop(struct MP2KPlayerState *player, struct MP2KTrack *track) {
-    if (track->status & 0x80) {
-        for (struct MixerSource *chan = track->chan; chan != NULL; chan = chan->next) {
-            if (chan->status != 0) {
+void TrackStop(struct MusicPlayerInfo *player, struct MusicPlayerTrack *track) {
+    if (track->flags & 0x80) {
+        for (struct SoundChannel *chan = track->chan; chan != NULL; chan = chan->nextChannelPointer) {
+            if (chan->statusFlags != 0) {
                 u8 cgbType = chan->type & 0x7;
                 if (cgbType != 0) {
-                    struct SoundMixerState *mixer = SOUND_INFO_PTR;
-                    mixer->cgbNoteOffFunc(cgbType);
+                    struct SoundInfo *mixer = SOUND_INFO_PTR;
+                    mixer->CgbOscOff(cgbType);
                 }
-                chan->status = 0;
+                chan->statusFlags = 0;
             }
             chan->track = NULL;
         }
@@ -529,23 +520,23 @@ void TrackStop(struct MP2KPlayerState *player, struct MP2KTrack *track) {
     }
 }
 
-void ChnVolSetAsm(struct MixerSource *chan, struct MP2KTrack *track) {
+void ChnVolSetAsm(struct SoundChannel *chan, struct MusicPlayerTrack *track) {
     s8 forcedPan = chan->rhythmPan;
-    u32 rightVolume = (u8)(forcedPan + 128) * chan->velocity * track->volRightCalculated / 128 / 128;
+    u32 rightVolume = (u8)(forcedPan + 128) * chan->velocity * track->volMR / 128 / 128;
     if (rightVolume > 0xFF) {
         rightVolume = 0xFF;
     }
-    chan->rightVol = rightVolume;
+    chan->rightVolume = rightVolume;
     
-    u32 leftVolume = (u8)(127 - forcedPan) * chan->velocity * track->volLeftCalculated / 128 / 128;
+    u32 leftVolume = (u8)(127 - forcedPan) * chan->velocity * track->volML / 128 / 128;
     if (leftVolume > 0xFF) {
         leftVolume = 0xFF;
     }
-    chan->leftVol = leftVolume;
+    chan->leftVolume = leftVolume;
 }
 
-void MP2K_event_nxx(u8 clock, struct MP2KPlayerState *player, struct MP2KTrack *track) { // ply_note
-    struct SoundMixerState *mixer = SOUND_INFO_PTR;
+void MP2K_event_nxx(u8 clock, struct MusicPlayerInfo *player, struct MusicPlayerTrack *track) { // ply_note
+    struct SoundInfo *mixer = SOUND_INFO_PTR;
     
     // A note can be anywhere from 1 to 4 bytes long. First is always the note length...
     track->gateTime = gClockTable[clock];
@@ -565,7 +556,7 @@ void MP2K_event_nxx(u8 clock, struct MP2KPlayerState *player, struct MP2KTrack *
     // sp14
     s8 forcedPan = 0;
     // First r4, then r9
-    struct MP2KInstrument *instrument = &track->instrument;
+    struct ToneData *instrument = &track->tone;
     // sp8
     u8 key = track->key;
     u8 type = instrument->type;
@@ -583,10 +574,10 @@ void MP2K_event_nxx(u8 clock, struct MP2KPlayerState *player, struct MP2KTrack *
             return;
         }
         if (type & TONEDATA_TYPE_RHY) {
-            if (instrument->panSweep & 0x80) {
-                forcedPan = ((s8)(instrument->panSweep & 0x7F) - 0x40) * 2;
+            if (instrument->pan_sweep & 0x80) {
+                forcedPan = ((s8)(instrument->pan_sweep & 0x7F) - 0x40) * 2;
             }
-            key = instrument->drumKey;
+            key = instrument->key;
         }
     }
     
@@ -597,7 +588,7 @@ void MP2K_event_nxx(u8 clock, struct MP2KPlayerState *player, struct MP2KTrack *
     }
     
     u8 cgbType = instrument->type & TONEDATA_TYPE_CGB;
-    struct MixerSource *chan;
+    struct SoundChannel *chan;
     
     if (cgbType != 0) {
         if (mixer->cgbChans == NULL) {
@@ -607,8 +598,8 @@ void MP2K_event_nxx(u8 clock, struct MP2KPlayerState *player, struct MP2KTrack *
         chan = mixer->cgbChans + cgbType - 1;
         
         // If this channel is running and not stopped,
-        if ((chan->status & SOUND_CHANNEL_SF_ON) 
-        && (chan->status & SOUND_CHANNEL_SF_STOP) == 0) {
+        if ((chan->statusFlags & SOUND_CHANNEL_SF_ON) 
+        && (chan->statusFlags & SOUND_CHANNEL_SF_STOP) == 0) {
             // then make sure this note is higher priority (or same priority but from a later track).
             if (chan->priority > priority || (chan->priority == priority && chan->track < track)) {
                 return;
@@ -616,28 +607,28 @@ void MP2K_event_nxx(u8 clock, struct MP2KPlayerState *player, struct MP2KTrack *
         }
     } else {
         uf16 p = priority;
-        struct MP2KTrack *t = track;
+        struct MusicPlayerTrack *t = track;
         bool32 foundStoppingChannel = FALSE;
         chan = NULL;
-        u8 maxChans = mixer->numChans;
-        struct MixerSource *currChan = mixer->chans;
+        u8 maxChans = mixer->maxChans;
+        struct SoundChannel *currChan = mixer->chans;
         
         for (uf8 i = 0; i < maxChans; i++, currChan++) {
-            if ((currChan->status & SOUND_CHANNEL_SF_ON) == 0) {
+            if ((currChan->statusFlags & SOUND_CHANNEL_SF_ON) == 0) {
                 // Hey, we found a completely inactive channel! Let's use that.
                 chan = currChan;
                 break;
             }
             
-            if (currChan->status & SOUND_CHANNEL_SF_STOP && !foundStoppingChannel) {
+            if (currChan->statusFlags & SOUND_CHANNEL_SF_STOP && !foundStoppingChannel) {
                 // In the absence of a completely finalized channel, we can take over one that's about to
                 // finalize. That's a tier above any channel that's currently playing a note.
                 foundStoppingChannel = TRUE;
                 p = currChan->priority;
                 t = currChan->track;
                 chan = currChan;
-            } else if ((currChan->status & SOUND_CHANNEL_SF_STOP && foundStoppingChannel)
-                   || ((currChan->status & SOUND_CHANNEL_SF_STOP) == 0 && !foundStoppingChannel)) {
+            } else if ((currChan->statusFlags & SOUND_CHANNEL_SF_STOP && foundStoppingChannel)
+                   || ((currChan->statusFlags & SOUND_CHANNEL_SF_STOP) == 0 && !foundStoppingChannel)) {
                 // The channel we're checking is on the same tier, so check the priority and track order
                 if (currChan->priority < p) {
                     p = currChan->priority;
@@ -659,22 +650,22 @@ void MP2K_event_nxx(u8 clock, struct MP2KPlayerState *player, struct MP2KTrack *
     }
     ClearChain(chan);
     
-    chan->prev = NULL;
-    chan->next = track->chan;
+    chan->prevChannelPointer = NULL;
+    chan->nextChannelPointer = track->chan;
     if (track->chan != NULL) {
-        track->chan->prev = chan;
+        track->chan->prevChannelPointer = chan;
     }
     track->chan = chan;
     chan->track = track;
     
-    track->lfoDelayCounter = track->lfoDelay;
+    track->lfoDelayC = track->lfoDelay;
     if (track->lfoDelay != 0) {
         ClearModM(track);
     }
     TrkVolPitSet(player, track);
     
     chan->gateTime = track->gateTime;
-    chan->untransposedKey = track->key;
+    chan->midiKey = track->key;
     chan->velocity = track->velocity;
     chan->priority = priority;
     chan->key = key;
@@ -685,39 +676,39 @@ void MP2K_event_nxx(u8 clock, struct MP2KPlayerState *player, struct MP2KTrack *
     chan->decay = instrument->decay;
     chan->sustain = instrument->sustain;
     chan->release = instrument->release;
-    chan->echoVol = track->echoVolume;
-    chan->echoLen = track->echoLength;
+    chan->pseudoEchoVolume = track->pseudoEchoVolume;
+    chan->pseudoEchoLength = track->pseudoEchoLength;
     ChnVolSetAsm(chan, track);
     
     // Avoid promoting keyShiftCalculated to u8 by splitting the addition into a separate statement
     sf16 transposedKey = chan->key;
-    transposedKey += track->keyShiftCalculated;
+    transposedKey += track->keyM;
     if (transposedKey < 0) {
         transposedKey = 0;
     }
     
     if (cgbType != 0) {
         //struct CgbChannel *cgbChan = (struct CgbChannel *)chan;
-        chan->length = instrument->cgbLength;
-        if (instrument->panSweep & 0x80 || (instrument->panSweep & 0x70) == 0) {
+        chan->length = instrument->length;
+        if (instrument->pan_sweep & 0x80 || (instrument->pan_sweep & 0x70) == 0) {
             chan->sweep = 8;
         } else {
-            chan->sweep = instrument->panSweep;
+            chan->sweep = instrument->pan_sweep;
         }
         
-        chan->freq = mixer->cgbCalcFreqFunc(cgbType, transposedKey, track->pitchCalculated);
+        chan->frequency = mixer->MidiKeyToCgbFreq(cgbType, transposedKey, track->pitM);
     } else {
 #ifdef POKEMON_EXTENSIONS
-        chan->ct = track->ct;
+        chan->count = track->unk_3C;
 #endif
-        chan->freq = MidiKeyToFreq(chan->wav, transposedKey, track->pitchCalculated);
+        chan->frequency = MidiKeyToFreq(chan->wav, transposedKey, track->pitM);
     }
     
-    chan->status = SOUND_CHANNEL_SF_START;
-    track->status &= ~0xF;
+    chan->statusFlags = SOUND_CHANNEL_SF_START;
+    track->flags &= ~0xF;
 }
 
-void MP2K_event_endtie(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
+void MP2K_event_endtie(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
     u8 key = *track->cmdPtr;
     if (key < 0x80) {
         track->key = key;
@@ -726,50 +717,50 @@ void MP2K_event_endtie(struct MP2KPlayerState *unused, struct MP2KTrack *track) 
         key = track->key;
     }
     
-    struct MixerSource *chan = track->chan;
+    struct SoundChannel *chan = track->chan;
     while (chan != NULL) {
-        if (chan->status & 0x83 && (chan->status & 0x40) == 0 && chan->untransposedKey == key) {
-            chan->status |= 0x40;
+        if (chan->statusFlags & 0x83 && (chan->statusFlags & 0x40) == 0 && chan->midiKey == key) {
+            chan->statusFlags |= 0x40;
             return;
         }
-        chan = chan->next;
+        chan = chan->nextChannelPointer;
     }
 }
 
-void MP2K_event_lfos(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
+void MP2K_event_lfos(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
     track->lfoSpeed = *(track->cmdPtr++);
     if (track->lfoSpeed == 0) {
         ClearModM(track);
     }
 }
 
-void MP2K_event_mod(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
-    track->modDepth = *(track->cmdPtr++);
-    if (track->modDepth == 0) {
+void MP2K_event_mod(struct MusicPlayerInfo *unused, struct MusicPlayerTrack *track) {
+    track->mod = *(track->cmdPtr++);
+    if (track->mod == 0) {
         ClearModM(track);
     }
 }
 
 void m4aSoundVSync(void)
 {
-    struct SoundMixerState *mixer = SOUND_INFO_PTR;
-    if(mixer->lockStatus-PLAYER_UNLOCKED <= 1)
+    struct SoundInfo *mixer = SOUND_INFO_PTR;
+    if(mixer->ident-ID_NUMBER <= 1)
     {
-        s32 samplesPerFrame = mixer->samplesPerFrame * 2;
-        float *m4aBuffer = mixer->outBuffer;
+        s32 samplesPerFrame = mixer->pcmSamplesPerVBlank * 2;
+        float *m4aBuffer = mixer->pcmBuffer;
         float *cgbBuffer = cgb_get_buffer();
-        s32 dmaCounter = mixer->dmaCounter;
+        s32 dmaCounter = mixer->pcmDmaCounter;
 
         if (dmaCounter > 1) {
-            m4aBuffer += samplesPerFrame * (mixer->framesPerDmaCycle - (dmaCounter - 1));
+            m4aBuffer += samplesPerFrame * (mixer->pcmDmaPeriod - (dmaCounter - 1));
         }
 
         for(u32 i = 0; i < samplesPerFrame; i++)
             audioBuffer[i] = m4aBuffer[i] + cgbBuffer[i];
 
         Platform_QueueAudio(audioBuffer, samplesPerFrame * 4);
-        if((s8)(--mixer->dmaCounter) <= 0)
-            mixer->dmaCounter = mixer->framesPerDmaCycle;
+        if((s8)(--mixer->pcmDmaCounter) <= 0)
+            mixer->pcmDmaCounter = mixer->pcmDmaPeriod;
     }
 
 }
@@ -782,7 +773,7 @@ void m4aSoundVSync(void)
 // Out:
 // - The frequency in Hz at which the sample should be played back.
 
-u32 MidiKeyToFreq(struct WaveData2 *wav, u8 key, u8 pitch) {
+u32 MidiKeyToFreq(struct WaveData *wav, u8 key, u8 pitch) {
     if (key > 178) {
         key = 178;
         pitch = 255;

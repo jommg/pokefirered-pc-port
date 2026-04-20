@@ -450,7 +450,6 @@ static u8 CopySaveSlotData(u16 sectorId, const struct SaveSectorLocation *locati
         id = gSaveDataBufferPtr->id;
         if (id == 0)
             gLastWrittenSector = i;
-         printf("Loading save slot...%d\n", i);
         checksum = CalculateChecksum(gSaveDataBufferPtr->data, locations[id].size);
         if (gSaveDataBufferPtr->signature == SECTOR_SIGNATURE && gSaveDataBufferPtr->checksum == checksum)
         {

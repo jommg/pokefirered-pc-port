@@ -2,7 +2,6 @@
 #define GUARD_GBA_M4A_INTERNAL_H
 
 #include "gba/gba.h"
-#include "music_player.h"
 
 // ASCII encoding of 'Smsh' in reverse
 // This is presumably short for SMASH, the developer of MKS4AGB.
@@ -39,8 +38,20 @@
 
 struct WaveData
 {
-    u16 type;
-    u16 status;
+    union {
+        u16 type;
+        struct {
+            u8 compressionFlags1;
+            u8 compressionFlags2;
+        };
+    };
+    union {
+        u16 status;
+        struct {
+            u8 compressionFlags3;
+            u8 loopFlags;
+        };
+    };
     u32 freq;
     u32 loopStart;
     u32 size; // number of samples
@@ -61,11 +72,21 @@ struct ToneData
     u8 key;
     u8 length; // sound length (compatible sound)
     u8 pan_sweep; // pan or sweep (compatible sound ch. 1)
-    struct WaveData *wav;
-    u8 attack;
-    u8 decay;
-    u8 sustain;
-    u8 release;
+    union {             //struct WaveData *wav;
+        struct WaveData *wav;
+        struct ToneData *group;
+        u32 *cgb3Sample;
+        u32 squareNoiseConfig;
+    };
+    union {
+        struct {
+            u8 attack;            //  u8 attack;
+            u8 decay;             //  u8 decay;
+            u8 sustain;           //  u8 sustain;
+            u8 release;           //  u8 release;
+        };
+        u8 *keySplitTable;
+    };
 };
 
 #define SOUND_CHANNEL_SF_START       0x80
@@ -140,8 +161,14 @@ struct SoundChannel
     u8 release;
     u8 key;             // midi key as it was translated into final pitch
     u8 envelopeVolume;
-    u8 envelopeVolumeRight;
-    u8 envelopeVolumeLeft;
+    union {         //          antes envelopeVolR
+        u8 envelopeVolumeRight;
+        u8 envelopeGoal;
+    }__attribute__((packed));
+    union {         //          antes envelopeVolL
+        u8 envelopeVolumeLeft;
+        u8 envelopeCtr;
+    }__attribute__((packed));
     u8 pseudoEchoVolume;
     u8 pseudoEchoLength;
     u8 dummy1;
@@ -152,17 +179,46 @@ struct SoundChannel
     u8 priority;
     u8 rhythmPan;
     u8 dummy3[3];
-    u32 count;
-    float fw;
+    union {                 //u32 count;
+        u32 count;          //ct en la otra version
+        struct {
+            u8 padding6;
+            u8 sustainGoal;
+            u8 nrx4;
+            u8 pan;
+        };
+    };
+    union {                 //float fw;
+        float fw;
+        struct {
+            u8 panMask;
+            u8 cgbStatus;
+            u8 length;
+            u8 sweep;
+        };
+    };
     u32 frequency;
-    struct WaveData *wav;
-    s8 *currentPointer;
+    union {             //struct WaveData *wav;
+        u32 *newCgb3Sample;
+        struct WaveData *wav;
+    };
+    union {             //s8 *currentPointer;
+        u32 *oldCgb3Sample;
+        s8 *currentPointer;
+    };
+
     struct MusicPlayerTrack *track;
     void *prevChannelPointer;
     void *nextChannelPointer;
     u32 dummy4;
-    u16 xpi;
-    u16 xpc;
+    union {
+        u32 blockCount; // bdpcm block count
+        struct {
+            u16 xpi;
+            u16 xpc;
+        };
+    };
+
 };
 
 #define MAX_DIRECTSOUND_CHANNELS 12
@@ -202,17 +258,22 @@ struct SoundInfo
     u8 c15;          // periodically counts from 14 down to 0 (15 states)
     u8 pcmDmaPeriod; // number of V-blanks per PCM DMA
     u8 maxLines;
+
     u8 gap[3];
+
     s32 pcmSamplesPerVBlank;
     s32 pcmFreq;
+
     float divFreq;
     struct CgbChannel *cgbChans;
     MPlayMainFunc MPlayMainHead;
+
     struct MusicPlayerInfo *musicPlayerHead;
     CgbSoundFunc CgbSound;
     CgbOscOffFunc CgbOscOff;
     MidiKeyToCgbFreqFunc MidiKeyToCgbFreq;
     MPlayFunc *MPlayJumpTable;
+    
     PlyNoteFunc plynote;
     ExtVolPitFunc ExtVolPit;
     u8 gap2[16];
@@ -409,7 +470,7 @@ extern const struct ToneData voicegroup000;
 u32 umul3232H32(u32 multiplier, u32 multiplicand);
 void SoundMain(void);
 void SoundMainBTM(void *ptr);
-void TrackStop(struct MP2KPlayerState *player, struct MP2KTrack *track);
+void TrackStop(struct MusicPlayerInfo *player, struct MusicPlayerTrack *track);
 void MPlayMain(struct MusicPlayerInfo *);
 void RealClearChain(void *x);
 
@@ -456,28 +517,28 @@ void SetPokemonCryStereo(u32 val);
 void SetPokemonCryPriority(u8 val);
 
 // sound command handler functions
-void MP2K_event_fine(struct MP2KPlayerState *, struct MP2KTrack *);
-void MP2K_event_goto(struct MP2KPlayerState *, struct MP2KTrack *);
-void MP2K_event_patt(struct MP2KPlayerState *, struct MP2KTrack *);
-void MP2K_event_pend(struct MP2KPlayerState *, struct MP2KTrack *);
-void MP2K_event_rept(struct MP2KPlayerState *, struct MP2KTrack *);
+void MP2K_event_fine(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+void MP2K_event_goto(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+void MP2K_event_patt(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+void MP2K_event_pend(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+void MP2K_event_rept(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
 void ply_memacc(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
-void MP2K_event_prio(struct MP2KPlayerState *, struct MP2KTrack *);
-void MP2K_event_tempo(struct MP2KPlayerState *, struct MP2KTrack *);
-void MP2K_event_keysh(struct MP2KPlayerState *, struct MP2KTrack *);
-void MP2K_event_voice(struct MP2KPlayerState *, struct MP2KTrack *);
-void MP2K_event_vol(struct MP2KPlayerState *, struct MP2KTrack *);
-void MP2K_event_pan(struct MP2KPlayerState *, struct MP2KTrack *);
-void MP2K_event_bend(struct MP2KPlayerState *, struct MP2KTrack *);
-void MP2K_event_bendr(struct MP2KPlayerState *, struct MP2KTrack *);
-void MP2K_event_lfos(struct MP2KPlayerState *, struct MP2KTrack *);
-void MP2K_event_lfodl(struct MP2KPlayerState *, struct MP2KTrack *);
-void MP2K_event_mod(struct MP2KPlayerState *, struct MP2KTrack *);
-void MP2K_event_modt(struct MP2KPlayerState *, struct MP2KTrack *);
-void MP2K_event_tune(struct MP2KPlayerState *, struct MP2KTrack *);
-void MP2K_event_port(struct MP2KPlayerState *, struct MP2KTrack *);
+void MP2K_event_prio(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+void MP2K_event_tempo(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+void MP2K_event_keysh(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+void MP2K_event_voice(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+void MP2K_event_vol(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+void MP2K_event_pan(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+void MP2K_event_bend(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+void MP2K_event_bendr(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+void MP2K_event_lfos(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+void MP2K_event_lfodl(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+void MP2K_event_mod(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+void MP2K_event_modt(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+void MP2K_event_tune(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+void MP2K_event_port(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
 void ply_xcmd(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
-void MP2K_event_endtie(struct MP2KPlayerState *, struct MP2KTrack *);
+void MP2K_event_endtie(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
 void ply_note(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
 
 // extended sound command handler functions
@@ -494,5 +555,6 @@ void ply_xleng(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
 void ply_xswee(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
 void ply_xwait(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
 void ply_xcmd_0D(struct MusicPlayerInfo *, struct MusicPlayerTrack *);
+
 
 #endif // GUARD_GBA_M4A_INTERNAL_H

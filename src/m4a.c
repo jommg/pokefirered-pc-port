@@ -5,23 +5,24 @@
 
 extern const u8 gCgb3Vol[];
 
+ALIGNED(4) char SoundMainRAM_Buffer[0x800] = {0};
+struct SoundInfo gSoundInfo = {0};
+struct PokemonCrySong gPokemonCrySongs[MAX_POKEMON_CRIES] = {0};
+struct MusicPlayerInfo gPokemonCryMusicPlayers[MAX_POKEMON_CRIES] = {0};
+MPlayFunc gMPlayJumpTable[36] = {0};
+struct CgbChannel gCgbChans[4] = {0};
+struct MusicPlayerTrack gPokemonCryTracks[MAX_POKEMON_CRIES * 2] = {0};
+struct PokemonCrySong gPokemonCrySong = {0};
+struct MusicPlayerInfo gMPlayInfo_BGM = {0};
+struct MusicPlayerInfo gMPlayInfo_SE1 = {0};
+struct MusicPlayerInfo gMPlayInfo_SE2 = {0};
+u8 gMPlayMemAccArea[0x10] = {0};
+struct MusicPlayerInfo gMPlayInfo_SE3 = {0};
+struct MusicPlayerTrack gMPlayTrack_BGM[10] = {0};
+struct MusicPlayerTrack gMPlayTrack_SE1[3] = {0};
+struct MusicPlayerTrack gMPlayTrack_SE2[9] = {0};
+struct MusicPlayerTrack gMPlayTrack_SE3[1] = {0};
 
-struct SoundInfo gSoundInfo;
-struct PokemonCrySong gPokemonCrySongs[MAX_POKEMON_CRIES];
-struct MusicPlayerInfo gPokemonCryMusicPlayers[MAX_POKEMON_CRIES];
-MPlayFunc gMPlayJumpTable[36];
-struct CgbChannel gCgbChans[4];
-struct MusicPlayerTrack gPokemonCryTracks[MAX_POKEMON_CRIES * 2];
-struct PokemonCrySong gPokemonCrySong;
-struct MusicPlayerInfo gMPlayInfo_BGM;
-struct MusicPlayerInfo gMPlayInfo_SE1;
-struct MusicPlayerInfo gMPlayInfo_SE2;
-struct MusicPlayerInfo gMPlayInfo_SE3;
-struct MusicPlayerTrack gMPlayTrack_BGM[10];
-struct MusicPlayerTrack gMPlayTrack_SE1[3];
-struct MusicPlayerTrack gMPlayTrack_SE2[9];
-struct MusicPlayerTrack gMPlayTrack_SE3[1];
-u8 gMPlayMemAccArea[0x10];
 
 void MP2K_event_nxx();
 void MP2KPlayerMain();
@@ -105,7 +106,7 @@ void m4aSoundInit(void)
 
 void m4aSoundMain(void)
 {
-    //RunMixerFrame();
+    RunMixerFrame();
 }
 
 void m4aSongNumStart(u16 n)
@@ -407,6 +408,7 @@ void SoundInit(struct SoundInfo *soundInfo)
 
 void SampleFreqSet(u32 freq)
 {
+    
     struct SoundInfo *soundInfo = SOUND_INFO_PTR;
 
     freq = (freq & 0xF0000) >> 16;
@@ -691,6 +693,7 @@ void m4aMPlayStop(struct MusicPlayerInfo *mplayInfo)
 
 void FadeOutBody(struct MusicPlayerInfo *mplayInfo)
 {
+    
     s32 i;
     struct MusicPlayerTrack *track;
     u16 fadeOV;
