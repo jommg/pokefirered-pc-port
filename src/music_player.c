@@ -376,7 +376,7 @@ void MP2KPlayerMain(void *voidPtrPlayer) {
             chan = currentTrack->chan;
             while (chan != NULL) {
                 if ((chan->statusFlags & SOUND_CHANNEL_SF_ON) == 0) {
-                    ClearChain(chan);
+                    MP2KClearChain(chan);
                 } else if (chan->gateTime != 0 && --chan->gateTime == 0) {
                     chan->statusFlags |= SOUND_CHANNEL_SF_STOP;
                 }
@@ -452,7 +452,7 @@ void MP2KPlayerMain(void *voidPtrPlayer) {
             }
             
             nextTrack:;
-        }
+        }         
         player->clock++;
         if (trackBits == 0) {
             player->status = MUSICPLAYER_STATUS_PAUSE;
@@ -473,7 +473,7 @@ void MP2KPlayerMain(void *voidPtrPlayer) {
         TrkVolPitSet(player, track);
         for (struct SoundChannel *chan = track->chan; chan != NULL; chan = chan->nextChannelPointer) {
             if ((chan->statusFlags & 0xC7) == 0) {
-                ClearChain(chan);
+                MP2KClearChain(chan);
                 continue;
             }
             u8 cgbType = chan->type & 0x7;
@@ -648,7 +648,7 @@ void MP2K_event_nxx(u8 clock, struct MusicPlayerInfo *player, struct MusicPlayer
     if (chan == NULL) {
         return;
     }
-    ClearChain(chan);
+    MP2KClearChain(chan);
     
     chan->prevChannelPointer = NULL;
     chan->nextChannelPointer = track->chan;
