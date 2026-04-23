@@ -141,7 +141,7 @@ static s8 SeekToNextMonInSingleParty(s8 direction);
 static s8 SeekToNextMonInMultiParty(s8 direction);
 
 struct PokemonSummaryScreenData
-{
+{ 
     u16 bg1TilemapBuffer[0x800];
     u16 bg2TilemapBuffer[0x800];
     u16 bg3TilemapBuffer[0x800];
@@ -2149,7 +2149,7 @@ static void BufferMonInfo(void)
 #define GetNumberRightAlign27(x) (27 - StringLength((x)) * 6)
 
 static void BufferMonSkills(void)
-{
+{ 
     u8 tempStr[20];
     u8 level;
     u16 type;
@@ -2397,7 +2397,6 @@ static void PokeSum_FinishSetup(void)
         sMonSummaryScreen->inputHandlerTaskId = CreateTask(Task_InputHandler_SelectOrForgetMove, 0);
     else
         sMonSummaryScreen->inputHandlerTaskId = CreateTask(Task_InputHandler_Info, 0);
-
     SetMainCallback2(CB2_RunPokemonSummaryScreen);
 }
 
@@ -2608,7 +2607,7 @@ static void PokeSum_PrintTrainerMemo(void)
 }
 
 static void PokeSum_PrintTrainerMemo_Mon_HeldByOT(void)
-{
+{  
     u8 nature;
     u8 level;
     u8 metLocation;
@@ -2968,14 +2967,14 @@ static void PokeSum_PrintPageHeaderText(u8 curPageIndex)
 }
 
 static void CommitStaticWindowTilemaps(void)
-{
+{  
     PutWindowTilemap(sMonSummaryScreen->windowIds[POKESUM_WIN_PAGE_NAME]);
     PutWindowTilemap(sMonSummaryScreen->windowIds[POKESUM_WIN_CONTROLS]);
     PutWindowTilemap(sMonSummaryScreen->windowIds[POKESUM_WIN_LVL_NICK]);
 }
 
 static void Task_DestroyResourcesOnExit(u8 taskId)
-{
+{ 
     PokeSum_DestroySprites();
     FreeAllSpritePalettes();
 
@@ -3123,7 +3122,7 @@ static void VBlankCB_PokemonSummaryScreen(void)
     ProcessSpriteCopyRequests();
     TransferPlttBuffer();
 
-    if (sMonSummaryScreen->flippingPages == FALSE)
+    if (sMonSummaryScreen == NULL || sMonSummaryScreen->flippingPages == FALSE)
         return;
 
     PokeSum_FlipPages_HandleBgHofs();
@@ -4005,7 +4004,7 @@ static void SpriteCB_MonPicDummy(struct Sprite *sprite)
 }
 
 static void PokeSum_CreateMonPicSprite(void)
-{
+{ 
     u16 spriteId;
     u16 species;
     u32 personality;
@@ -4879,7 +4878,8 @@ static void PokeSum_CreateMonMarkingsSprite(void)
 {
     u32 markings = GetMonData(&sMonSummaryScreen->currentMon, MON_DATA_MARKINGS);
 
-    DestroySpriteAndFreeResources(sMonSummaryScreen->markingSprite);
+    if (sMonSummaryScreen->markingSprite != NULL)
+        DestroySpriteAndFreeResources(sMonSummaryScreen->markingSprite);
     sMonSummaryScreen->markingSprite = CreateMonMarkingAllCombosSprite(TAG_PSS_UNK_8C, TAG_PSS_UNK_8C, sMonMarkingSpritePalette);
 
     if (sMonSummaryScreen->markingSprite != NULL)
@@ -4894,7 +4894,8 @@ static void PokeSum_CreateMonMarkingsSprite(void)
 
 static void PokeSum_DestroyMonMarkingsSprite(void)
 {
-    DestroySpriteAndFreeResources(sMonSummaryScreen->markingSprite);
+    if (sMonSummaryScreen->markingSprite != NULL)
+        DestroySpriteAndFreeResources(sMonSummaryScreen->markingSprite);
 }
 
 static void PokeSum_ShowOrHideMonMarkingsSprite(u8 invisible)

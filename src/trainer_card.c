@@ -477,6 +477,7 @@ static void CloseTrainerCard(u8 taskId)
     FreeAllWindowBuffers();
     FREE_AND_SET_NULL(sTrainerCardDataPtr);
     DestroyTask(taskId);
+    SetVBlankHBlankCallbacksToNull();
 }
 
 // States for Task_TrainerCard. Skips the initial states, which are done once in order

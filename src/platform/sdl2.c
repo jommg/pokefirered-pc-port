@@ -124,7 +124,8 @@ int main(int argc, char **argv)
     mainLoopThread = SDL_CreateThread(DoMain, "AgbMain", NULL);
 
     double accumulator = 0.0;
-
+    double fpsTimer = 0;
+    int frameCount = 0;
     while (isRunning)
     {
         ProcessEvents();
@@ -138,6 +139,19 @@ int main(int argc, char **argv)
             if (deltaTime > (dt * 5))
                 deltaTime = dt;
             lastGameTime = curGameTime;
+
+            fpsTimer += deltaTime;
+            frameCount++;
+
+            if (fpsTimer >= 1.0)
+            {
+                char title[64];
+                snprintf(title, sizeof(title), "pokefirered | FPS: %.2f", (double)frameCount / fpsTimer);
+                SDL_SetWindowTitle(sdlWindow, title);
+                
+                fpsTimer = 0;
+                frameCount = 0;
+            }
 
             accumulator += deltaTime;
 
