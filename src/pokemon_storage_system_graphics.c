@@ -929,7 +929,8 @@ bool8 ResetReleaseMonSpritePtr(void)
 
 void SetMovingMonPriority(u8 priority)
 {
-    gStorage->movingMonSprite->oam.priority = priority;
+    if (gStorage->movingMonSprite != NULL)
+        gStorage->movingMonSprite->oam.priority = priority;
 }
 
 static void SpriteCB_HeldMon(struct Sprite *sprite)

@@ -2106,6 +2106,8 @@ static void FreePokeStorageData(void)
     MultiMove_Free();
     FREE_AND_SET_NULL(gStorage);
     FreeAllWindowBuffers();
+    ResetSpriteData(); 
+    SetVBlankHBlankCallbacksToNull();
 }
 
 static void SetScrollingBackground(void)
@@ -2458,6 +2460,8 @@ static void StopFlashingCloseBoxButton(void)
 
 static void UpdateCloseBoxButtonFlash(void)
 {
+    if (gStorage == NULL)
+        return;
     if (gStorage->closeBoxFlashing && ++gStorage->closeBoxFlashTimer > 30)
     {
         gStorage->closeBoxFlashTimer = 0;
