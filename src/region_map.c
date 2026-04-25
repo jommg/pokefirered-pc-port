@@ -2922,7 +2922,7 @@ static u16 GetMapCursorY(void)
 static u16 GetMapsecUnderCursor(void)
 {
     u8 mapsec;
-    if (sMapCursor->y < 0
+    if (sMapCursor== NULL || sMapCursor->y < 0
      || sMapCursor->y >= MAP_HEIGHT
      || sMapCursor->x < 0
      || sMapCursor->x >= MAP_WIDTH)
@@ -2937,7 +2937,7 @@ static u16 GetMapsecUnderCursor(void)
 static u16 GetDungeonMapsecUnderCursor(void)
 {
     u8 mapsec;
-    if (sMapCursor->y < 0
+    if (sMapCursor== NULL || sMapCursor->y < 0
      || sMapCursor->y >= MAP_HEIGHT
      || sMapCursor->x < 0
      || sMapCursor->x >= MAP_WIDTH)
@@ -3613,7 +3613,7 @@ static void SetFlyIconInvisibility(u8 whichMap, u8 iconNum, bool8 invisible)
         // Set for all fly icons
         for (i = 0; i < NELEMS(sMapIcons->flyIcons); i++)
         {
-            if (sMapIcons->flyIcons[i].region == whichMap || whichMap == 0xFF)
+            if (sMapIcons->flyIcons[i].sprite!=NULL && (sMapIcons->flyIcons[i].region == whichMap || whichMap == 0xFF))
                 sMapIcons->flyIcons[i].sprite->invisible = invisible;
         }
     }
@@ -3632,7 +3632,7 @@ static void SetDungeonIconInvisibility(u8 whichMap, u8 iconNum, bool8 invisible)
         // Set for all dungeon icons
         for (i = 0; i < NELEMS(sMapIcons->dungeonIcons); i++)
         {
-            if (sMapIcons->dungeonIcons[i].region == whichMap || whichMap == 0xFF)
+            if (sMapIcons->dungeonIcons[i].sprite!=NULL && (sMapIcons->dungeonIcons[i].region == whichMap || whichMap == 0xFF))
                 sMapIcons->dungeonIcons[i].sprite->invisible = invisible;
         }
     }
