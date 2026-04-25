@@ -1276,6 +1276,8 @@ static void Task_SpinReels(u8 taskId)
     // taskId is never used
 
     s32 i;
+    if (sSlotMachineState ==NULL)
+        return;
 
     for (i = 0; i < NUM_REELS; i++)
     {
@@ -2107,8 +2109,10 @@ static bool8 SlotsTask_FadeOut(u8 * state, struct SlotMachineSetupTaskData * ptr
         (*state)++;
         break;
     case 1:
-        if (!gPaletteFade.active)
+        if (!gPaletteFade.active){
+            SetHBlankCallback(NULL);
             return FALSE;
+        }
         break;
     }
     return TRUE;
