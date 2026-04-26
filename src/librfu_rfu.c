@@ -319,6 +319,43 @@ u16 rfu_getRFUStatus(u8 *rfuState)
     return 0;
 }
 
+#ifdef RFU
+/*
+ * RFU Multiboot images are loaded into IWRAM
+ * struct RfuMbootLL
+ * {
+ *   struct RfuLinkStatus status;
+ *   u8 filler_B4[0x3C];
+ *   char name[10];
+ *   u16 checksum;
+ * }
+ * Returns 1 if the packet to inherit is malformed.
+ */
+u16 rfu_MBOOT_CHILD_inheritanceLinkStatus(void)
+{
+    const char *s1 = str_checkMbootLL;
+    char *s2 = (char *)0x30000F0;
+    u16 checksum;
+    u16 *mb_buff_iwram_p;
+    u8 i;
+
+    // if (strcmp(s1, s2) != 0) return 1;
+    while (*s1 != '\0')
+        if (*s1++ != *s2++)
+            return 1;
+    mb_buff_iwram_p = (u16 *)0x3000000;
+
+    // The size of struct RfuLinkStatus is 180
+    checksum = 0;
+    for (i = 0; i < 180/2; ++i)
+        checksum += *mb_buff_iwram_p++;
+    if (checksum != *(u16 *)0x30000FA)
+        return 1;
+    CpuCopy16((u16 *)0x3000000, gRfuLinkStatus, sizeof(struct RfuLinkStatus));
+    gRfuStatic->flags |= 0x80; // mboot
+    return 0;
+}
+#endif
 
 void rfu_REQ_stopMode(void)
 {

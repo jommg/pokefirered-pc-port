@@ -708,7 +708,8 @@ static bool8 SaveDialog_Wait60FramesThenCheckAButtonHeld(void)
 
 static u8 SaveDialogCB_PrintAskSaveText(void)
 {
-    ClearStdWindowAndFrame(GetStartMenuWindowId(), FALSE);
+    if (GetStartMenuWindowId() != 0xFF)
+        ClearStdWindowAndFrame(GetStartMenuWindowId(), FALSE);
     RemoveStartMenuWindow();
     DestroyHelpMessageWindow(0);
     PrintSaveStats();

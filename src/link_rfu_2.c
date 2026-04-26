@@ -302,6 +302,7 @@ void ResetLinkRfuGFLayer(void)
 
 void InitRFU(void)
 {
+#ifdef RFU
     IntrFunc serialIntr = gIntrTable[1];
     IntrFunc timerIntr = gIntrTable[2];
     InitRFUAPI();
@@ -311,6 +312,7 @@ void InitRFU(void)
     gIntrTable[1] = serialIntr;
     gIntrTable[2] = timerIntr;
     REG_IME = INTR_FLAG_VBLANK;
+#endif
 }
 
 void InitRFUAPI(void)

@@ -504,20 +504,35 @@ returnEarly: ;
 }
 
 void TrackStop(struct MusicPlayerInfo *player, struct MusicPlayerTrack *track) {
+    printf("TrackStop:508\n");
     if (track->flags & 0x80) {
+        printf("TrackStop:510\n");
         for (struct SoundChannel *chan = track->chan; chan != NULL; chan = chan->nextChannelPointer) {
+            printf("TrackStop:512\n");
             if (chan->statusFlags != 0) {
+                printf("TrackStop:514\n");
                 u8 cgbType = chan->type & 0x7;
+                printf("TrackStop:516\n");
                 if (cgbType != 0) {
+                    printf("TrackStop:518\n");
                     struct SoundInfo *mixer = SOUND_INFO_PTR;
+                    printf("TrackStop:520\n");
                     mixer->CgbOscOff(cgbType);
+                    printf("TrackStop:522\n");
                 }
+                printf("TrackStop:524\n");
                 chan->statusFlags = 0;
+                printf("TrackStop:526\n");
             }
+            printf("TrackStop:528\n");
             chan->track = NULL;
+            printf("TrackStop:530\n");
         }
+        printf("TrackStop:532\n");
         track->chan = NULL;
+        printf("TrackStop:534\n");
     }
+    printf("TrackStop:536\n");
 }
 
 void ChnVolSetAsm(struct SoundChannel *chan, struct MusicPlayerTrack *track) {
