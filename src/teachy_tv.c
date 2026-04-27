@@ -1135,9 +1135,9 @@ static void TeachyTvGrassAnimationObjCallback(struct Sprite *sprite)
     s16 *data = gTasks[sprite->data[0]].data;
     struct Sprite *objAddr = &gSprites[data[1]];
 
-    if (sResources->grassAnimDisabled == 1)
+    if (sResources && sResources->grassAnimDisabled == 1)
         DestroySprite(sprite);
-    else
+    else 
     {
         if (sprite->animCmdIndex == 0)
             sprite->subspriteTableNum = 1;
@@ -1145,7 +1145,7 @@ static void TeachyTvGrassAnimationObjCallback(struct Sprite *sprite)
             sprite->subspriteTableNum = 0;
         sprite->x2 += data[4];
         sprite->y2 += data[5];
-        if (sprite->animEnded)
+        if (sprite->animEnded) 
         {
             sprite->subpriority = 0;
             diff1 = sprite->x2 - objAddr->x2;
