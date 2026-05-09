@@ -37,7 +37,7 @@ double lastGameTime = 0;
 double curGameTime = 0;
 double fixedTimestep = 1.0 / 60.0;
 double timeScale = 1.0;
-#define TIME_SPEED 3.0
+#define TIME_SPEED 6.0
 
 static SDL_AudioStream *audioStream = NULL;
 static SDL_AudioDeviceID audioDeviceID = 0;

@@ -12,30 +12,14 @@
 #include "quest_log.h"
 #include "sloopsvc.h"
 
-#define SAVEBLOCK_MOVE_RANGE    128
 
-struct LoadedSaveData
-{
- /*0x0000*/ struct ItemSlot items[BAG_ITEMS_COUNT];
- /*0x0078*/ struct ItemSlot keyItems[BAG_KEYITEMS_COUNT];
- /*0x00F0*/ struct ItemSlot pokeBalls[BAG_POKEBALLS_COUNT];
- /*0x0130*/ struct ItemSlot TMsHMs[BAG_TMHM_COUNT];
- /*0x0230*/ struct ItemSlot berries[BAG_BERRIES_COUNT];
- /*0x02E8*/ struct Mail mail[MAIL_COUNT];
-};
+
 
 // EWRAM DATA
-struct SaveBlock2 gSaveBlock2 = {0};
-u8 gSaveBlock2_DMA[SAVEBLOCK_MOVE_RANGE] = {0};
+struct SaveBlocks gSaveBlocks = {0};
 
-struct SaveBlock1 gSaveBlock1 = {0};
-u8 gSaveBlock1_DMA[SAVEBLOCK_MOVE_RANGE] = {0};
 
-struct PokemonStorage gPokemonStorage = {0};
-u8 gSaveBlock3_DMA[SAVEBLOCK_MOVE_RANGE] = {0};
 
-struct LoadedSaveData gLoadedSaveData = {0};
-u32 gLastEncryptionKey = 0;
 
 // IWRAM common
 bool32 gFlashMemoryPresent = 0;

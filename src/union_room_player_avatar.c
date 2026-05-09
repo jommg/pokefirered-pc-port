@@ -536,8 +536,6 @@ static void SpawnGroupLeaderAndMembers(u32 leaderId, struct RfuGameData * gameDa
         DespawnGroupLeader(leaderId);
         AssembleGroup(leaderId, gameData);
         break;
-    default:
-        AGB_ASSERT_EX(0, ABSPATH("rfu_union_tool.c"), 979)
     }
 }
 

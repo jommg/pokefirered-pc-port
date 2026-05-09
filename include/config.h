@@ -10,9 +10,9 @@
 // Ruby's actual debug build does not use the AGBPrint features.
 
 // Revision 10 disabled asserts in some other way, comment out NDEBUG there to bring them back.
-#if REVISION >= 0xA
+
 #define NDEBUG
-#endif
+
 
 // Fire Red likely forgot to define NDEBUG/NOAGBPRN before release, leading
 // to the inclusion of asserts in the retail ROM.
