@@ -1224,7 +1224,7 @@ void GetDaycareMonNicknames(void)
     _GetDaycareMonNicknames(&gSaveBlock1Ptr->daycare);
 }
 
-u8 GetDaycareState(void)
+u16 GetDaycareState(void)
 {
     u8 numMons;
     if (IsEggPending(&gSaveBlock1Ptr->daycare))
@@ -1241,7 +1241,7 @@ u8 GetDaycareState(void)
     return DAYCARE_NO_MONS;
 }
 
-u8 GetDaycarePokemonCount(void)
+u16 GetDaycarePokemonCount(void)
 {
     u8 ret = CountPokemonInDaycare(&gSaveBlock1Ptr->daycare);
     if (ret)
@@ -1572,7 +1572,7 @@ void GetCostToWithdrawRoute5DaycareMon(void)
     gSpecialVar_0x8005 = cost;
 }
 
-bool8 IsThereMonInRoute5Daycare(void)
+u16 IsThereMonInRoute5Daycare(void)
 {
     if (GetBoxMonData(&gSaveBlock1Ptr->route5DayCareMon.mon, MON_DATA_SPECIES) != SPECIES_NONE)
         return TRUE;
@@ -1580,7 +1580,7 @@ bool8 IsThereMonInRoute5Daycare(void)
     return FALSE;
 }
 
-u8 GetNumLevelsGainedForRoute5DaycareMon(void)
+u16 GetNumLevelsGainedForRoute5DaycareMon(void)
 {
     return GetNumLevelsGainedForDaycareMon(&gSaveBlock1Ptr->route5DayCareMon);
 }

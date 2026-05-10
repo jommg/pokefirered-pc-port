@@ -58,6 +58,8 @@ static const union AnimCmd sAnim_SludgeBombHit[] =
 static const union AnimCmd *const sAnims_PoisonProjectile[] =
 {
     sAnim_PoisonProjectile,
+    sAnim_AcidPoisonDroplet,
+    sAnim_SludgeBombHit,
 };
 
 static const union AnimCmd *const sAnims_AcidPoisonDroplet[] =

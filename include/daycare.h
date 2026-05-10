@@ -18,7 +18,7 @@ void GiveEggFromDaycare(void);
 bool8 DoEggActions_CheckHatch(void);
 u16 GetSelectedMonNickAndSpecies(void);
 void GetDaycareMonNicknames(void);
-u8 GetDaycareState(void);
+u16 GetDaycareState(void);
 void SetDaycareCompatibilityString(void);
 bool8 NameHasGenderSymbol(const u8 *name, u8 genderRatio);
 void ShowDaycareLevelMenu(void);
