@@ -692,6 +692,8 @@ static void SetTradeGpuRegs(void)
 
 static void VBlankCB_TradeAnim(void)
 {
+    if (sTradeAnim == NULL)
+        return;
     SetTradeGpuRegs();
     LoadOam();
     ProcessSpriteCopyRequests();
@@ -2760,6 +2762,7 @@ static void CB2_FreeTradeAnim(void)
         Free(GetBgTilemapBuffer(1));
         Free(GetBgTilemapBuffer(0));
         FreeMonSpritesGfx();
+        SetVBlankCallback(NULL);
         FREE_AND_SET_NULL(sTradeAnim);
         if (gWirelessCommType != 0)
             DestroyWirelessStatusIndicatorSprite();
